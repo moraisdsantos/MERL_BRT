@@ -11,6 +11,7 @@ var FORM_TABS = { F3: 'Form 3', F4: 'Form 4', F5PRE: 'Form 5-1', F5POS: 'Form 5-
 var BRASIL = 'main_survey/A3aiv_Region_Province_in_Brazil';
 
 function onOpen() {
+  try { atualizarConferencia(SpreadsheetApp.getActiveSpreadsheet()); } catch (e) {}
   SpreadsheetApp.getUi().createMenu('SIDP')
     .addItem('Sincronizar agora', 'sincronizarComAviso')
     .addItem('Ativar sincronização a cada hora', 'ativarAgendamento')
@@ -55,6 +56,7 @@ function sincronizar() {
   if (!segredo) throw new Error('Falta configurar a conexão (SIDP > Configurar conexão).');
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = ss.getSpreadsheetTimeZone();
+  atualizarConferencia(ss);
   var forms = {};
   Object.keys(FORM_TABS).forEach(function (code) {
     var linhas = lerAba(ss, FORM_TABS[code], tz, true);
@@ -119,4 +121,34 @@ function texto(v, tz) {
     return hora === '00:00:00' ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : Utilities.formatDate(v, tz, "yyyy-MM-dd'T'HH:mm:ss");
   }
   return String(v).trim();
+}
+
+/**
+ * Aba Conferência: garante uma linha para cada resposta listada em Vínculos.
+ * A coluna A (oculta) guarda o ID da resposta; as colunas B a J são fórmulas; K e L são preenchidas à mão.
+ */
+function atualizarConferencia(ss) {
+  var conf = ss.getSheetByName('Conferência'), vinc = ss.getSheetByName('Vínculos');
+  if (!conf || !vinc || vinc.getLastRow() < 2) return 0;
+  var PRIMEIRA = 7;
+  var colA = conf.getRange(PRIMEIRA, 1, Math.max(conf.getMaxRows() - PRIMEIRA + 1, 1), 1).getValues();
+  var tem = {}, ultima = PRIMEIRA - 1;
+  for (var i = 0; i < colA.length; i++) {
+    var v = String(colA[i][0]).trim();
+    if (v) { tem[v] = true; ultima = PRIMEIRA + i; }
+  }
+  var ids = vinc.getRange(2, 1, vinc.getLastRow() - 1, 1).getValues();
+  var novas = [];
+  ids.forEach(function (r) { var id = String(r[0]).trim(); if (id && !tem[id]) { tem[id] = true; novas.push([id]); } });
+  if (!novas.length) return 0;
+  var falta = ultima + novas.length - conf.getMaxRows();
+  if (falta > 0) conf.insertRowsAfter(conf.getMaxRows(), falta + 50);
+  conf.getRange(ultima + 1, 1, novas.length, 1).setValues(novas);
+  // garante as fórmulas nas linhas novas
+  var modelo = conf.getRange(PRIMEIRA, 2, 1, 9);
+  for (var k = 0; k < novas.length; k++) {
+    var linha = ultima + 1 + k;
+    if (conf.getRange(linha, 2).getFormula() === '') modelo.copyTo(conf.getRange(linha, 2, 1, 9), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+  }
+  return novas.length;
 }
