@@ -378,3 +378,6 @@ select option{background:#1c1402;color:#ffffff}
 
 .overview-subtitle{font-size:1.05rem;font-weight:650;margin:0 0 14px;letter-spacing:-.01em}
 .metric-hint{display:block;margin-top:8px;font-size:.78rem;line-height:1.35;color:var(--muted)}
+
+.level-tabs{margin:0 0 14px;width:fit-content}
+.class-filters select.active{border-color:var(--accent);font-weight:600}

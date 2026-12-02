@@ -1,6 +1,6 @@
 import { useMemo,useState } from 'react';
 import { PieChart } from 'lucide-react';
-import { classLabel,classLevel,formLabel,submissionForm,type Dataset,type FormCode } from './domain';
+import { classLevel,submissionForm,type Dataset } from './domain';
 
 // Dimensões demográficas do Kobo, detectadas pelo nome da coluna no export.
 // Os valores chegam como códigos do formulário (ex.: "4__brown_mixed_race_parda");
@@ -29,42 +29,54 @@ const DIMENSIONS:Dimension[]=[
 ];
 const classify=(dim:Dimension,value:string)=>dim.options.find(o=>o.match.test(value))?.label??'Outra resposta';
 
-export default function Metrics({data,formCode}:{data:Dataset;formCode:FormCode}){
-  const [classId,setClassId]=useState('todas');
-  const linked=useMemo(()=>{
-    // Linha de base do perfil: Form 3 no básico; nas turmas do intermediário, que não respondem o Form 3, vale o Form 5 (Pré).
-    const intermediate=new Set(data.classes.filter(c=>classLevel(c)==='Intermediário').map(c=>c.id));
-    const fromSource=(s:typeof data.submissions[number])=>{const f=submissionForm(s);return f===formCode||(formCode==='F3'&&f==='F5PRE'&&intermediate.has(String(s.class_id)));};
-    const rows=data.submissions.filter(s=>s.state==='linked'&&fromSource(s)&&(classId==='todas'||s.class_id===classId));
-    // Uma pessoa por estudante: vale a resposta mais recente.
-    const byStudent=new Map<string,typeof rows[number]>();
-    for(const s of rows){const key=`${s.student_id}|${s.class_id}`;const prior=byStudent.get(key);
-      if(!prior||String(s.submitted_at)>String(prior.submitted_at))byStudent.set(key,s);}
+type Level='todos'|'Básico'|'Intermediário';
+const answerOf=(dim:Dimension,answers:Record<string,unknown>)=>{const key=Object.keys(answers).find(k=>dim.column.test(k));const value=key?String(answers[key]??'').trim():'';return value?classify(dim,value):'';};
+
+export default function Metrics({data}:{data:Dataset}){
+  const [level,setLevel]=useState<Level>('todos');
+  const [region,setRegion]=useState('todas');
+  const [profile,setProfile]=useState<Record<string,string>>({});
+  const regions=useMemo(()=>Array.from(new Set(data.classes.map(c=>c.name))).sort((a,b)=>a.localeCompare(b,'pt-BR')),[data]);
+  // Perfil vem da linha de base de cada turma: Form 3 no básico, Form 5 (Pré) no intermediário.
+  // Só entram as pessoas habilitadas (com resposta vinculada à linha de base), uma por turma.
+  const base=useMemo(()=>{
+    const classes=new Map(data.classes.filter(c=>(level==='todos'||classLevel(c)===level)&&(region==='todas'||c.name===region)).map(c=>[c.id,c]));
+    const byStudent=new Map<string,typeof data.submissions[number]>();
+    for(const s of data.submissions){
+      const c=classes.get(String(s.class_id));if(!c||s.state!=='linked'||submissionForm(s)!==(classLevel(c)==='Intermediário'?'F5PRE':'F3'))continue;
+      const key=`${s.student_id}|${s.class_id}`;const prior=byStudent.get(key);
+      if(!prior||String(s.submitted_at)>String(prior.submitted_at))byStudent.set(key,s);
+    }
     return Array.from(byStudent.values());
-  },[data,formCode,classId]);
+  },[data,level,region]);
+  const active=Object.entries(profile).filter(([,v])=>v&&v!=='todos');
+  const linked=useMemo(()=>base.filter(s=>active.every(([dim,v])=>answerOf(DIMENSIONS.find(d=>d.label===dim)!,s.answers)===v)),[base,profile]);
+  const filterOptions=useMemo(()=>DIMENSIONS.map(dim=>{const seen=new Set<string>(base.map(s=>answerOf(dim,s.answers)).filter(Boolean));const order=(l:string)=>{const i=dim.options.findIndex(o=>o.label===l);return i<0?99:i;};return {dim,options:Array.from(seen).sort((a:string,b:string)=>order(a)-order(b))};}).filter(f=>f.options.length>0),[base]);
   const dimensions=useMemo(()=>DIMENSIONS.map(dim=>{
     const counts=new Map<string,number>(dim.showEmpty?dim.options.map(o=>[o.label,0] as [string,number]):[]);
-    for(const s of linked){
-      const key=Object.keys(s.answers).find(k=>dim.column.test(k));if(!key)continue;
-      const value=String(s.answers[key]??'').trim();if(!value)continue;
-      const label=classify(dim,value);counts.set(label,(counts.get(label)||0)+1);
-    }
+    for(const s of linked){const label=answerOf(dim,s.answers);if(label)counts.set(label,(counts.get(label)||0)+1);}
     const total=Array.from(counts.values()).reduce((a,b)=>a+b,0);
     const order=(l:string)=>{const i=dim.options.findIndex(o=>o.label===l);return i<0?99:i;};
     return {label:dim.label,total,rows:Array.from(counts.entries()).map(([label,n])=>({code:label,label,n})).sort((a,b)=>b.n-a.n||order(a.label)-order(b.label))};
   }).filter(d=>d.total>0),[linked]);
+  const pct=(a:number,b:number)=>b?`${(a/b*100).toFixed(1).replace('.',',')}%`:'–';
   return <>
-    <div className="page-heading"><div><h1>Métricas · {formCode==='F3'?'Linha de base':formLabel(formCode)}</h1><p>Perfil das pessoas participantes a partir das respostas vinculadas{formCode==='F3'?': Form 3 nas turmas do básico e Form 5 (Pré) nas do intermediário':''}. Contagens, nunca respostas individuais.</p></div>
-      <label className="survey-selector inline"><span className="sr-only">Turma</span><select value={classId} onChange={e=>setClassId(e.target.value)}><option value="todas">Todas as turmas</option>{[...data.classes].sort((a,b)=>String(a.starts_on).localeCompare(String(b.starts_on))||classLabel(a).localeCompare(classLabel(b),'pt-BR')).map(c=><option key={c.id} value={c.id}>{classLabel(c)} ({String(c.starts_on||'').slice(8,10)}/{String(c.starts_on||'').slice(5,7)})</option>)}</select></label></div>
-    <div className="metrics compact"><div className="metric"><div><span>Pessoas com resposta vinculada</span></div><strong>{linked.length}</strong></div>
-      <div className="metric"><div><span>Dimensões disponíveis</span></div><strong>{dimensions.length}</strong></div></div>
+    <div className="page-heading"><div><h1>Métricas</h1><p>Perfil das pessoas habilitadas, pela linha de base de cada turma: Form 3 no básico e Form 5 (Pré) no intermediário. Contagens, nunca respostas individuais.</p></div></div>
+    <div className="tabs level-tabs" role="group" aria-label="Nível">{([['todos','Todas'],['Básico','Básico'],['Intermediário','Intermediário']] as [Level,string][]).map(([id,label])=><button key={id} className={level===id?'selected':''} onClick={()=>setLevel(id)}>{label}</button>)}</div>
+    <div className="class-filters">
+      <select aria-label="Região" value={region} onChange={e=>setRegion(e.target.value)}><option value="todas">Todas as regiões</option>{regions.map(r=><option key={r} value={r}>{r}</option>)}</select>
+      {filterOptions.map(({dim,options})=><select key={dim.label} aria-label={dim.label} className={profile[dim.label]&&profile[dim.label]!=='todos'?'active':''} value={profile[dim.label]||'todos'} onChange={e=>setProfile({...profile,[dim.label]:e.target.value})}><option value="todos">{dim.label}: todos</option>{options.map(o=><option key={o} value={o}>{o}</option>)}</select>)}
+      {(active.length>0||region!=='todas')&&<button className="button secondary" onClick={()=>{setProfile({});setRegion('todas');}}>Limpar filtros</button>}
+    </div>
+    <div className="metrics compact"><div className="metric"><div><span>Pessoas habilitadas</span></div><strong>{linked.length}</strong>{active.length>0&&<small className="metric-hint">{pct(linked.length,base.length)} de {base.length} no recorte</small>}</div>
+      <div className="metric"><div><span>Turmas</span></div><strong>{new Set(linked.map(s=>s.class_id)).size}</strong></div></div>
     {dimensions.length?<div className="metric-grid">{dimensions.map(d=><section className="panel metric-block" key={d.label}>
       <div className="metric-block-head"><h2>{d.label}</h2><span>{d.total} respostas</span></div>
-      <ul className="bar-list">{d.rows.map(r=>{const pct=d.total?r.n/d.total*100:0;return <li key={r.code} title={`${r.label}: ${r.n} (${pct.toFixed(1).replace('.',',')}%)`}>
+      <ul className="bar-list">{d.rows.map(r=>{const p=d.total?r.n/d.total*100:0;return <li key={r.code} title={`${r.label}: ${r.n} (${p.toFixed(1).replace('.',',')}%)`}>
         <span className="bar-label">{r.label}</span>
-        <span className="bar-track" aria-hidden="true"><span className="bar-fill" style={{width:`${Math.max(pct,1.5)}%`}}/></span>
-        <span className="bar-value">{r.n}<small>{pct.toFixed(1).replace('.',',')}%</small></span>
+        <span className="bar-track" aria-hidden="true"><span className="bar-fill" style={{width:`${Math.max(p,1.5)}%`}}/></span>
+        <span className="bar-value">{r.n}<small>{p.toFixed(1).replace('.',',')}%</small></span>
       </li>;})}</ul>
-    </section>)}</div>:<div className="empty"><PieChart size={25}/><p>Sem respostas vinculadas de {formLabel(formCode)} {classId==='todas'?'nas turmas importadas':'nesta turma'} até aqui. As métricas aparecem depois da importação e conferência das respostas.</p></div>}
+    </section>)}</div>:<div className="empty"><PieChart size={25}/><p>Nenhuma pessoa habilitada neste recorte.</p></div>}
   </>;
 }
