@@ -1,7 +1,7 @@
 import { useEffect,useState } from 'react';
 import { AlertCircle,Check,ExternalLink,MessageSquare,RefreshCw,Search } from 'lucide-react';
 import { supabase } from './client';
-import { FORM_CODES,classLabel,formApplies,formDue,formLabel,whatsappPhone,whatsappUrl,type ClassRow,type FormCode,type Survey } from './domain';
+import { FORM_CODES,baselineCode,isOutcomeForm,classLabel,formApplies,formDue,formLabel,whatsappPhone,whatsappUrl,type ClassRow,type FormCode,type Survey } from './domain';
 import { brazilToday } from './management';
 
 // Painel público por turma: URN, status do preenchimento e botão de WhatsApp.
@@ -30,8 +30,10 @@ export default function ClassBoard({token}:{token:string}){
   const codes=FORM_CODES.filter(code=>formApplies(classroom,code)&&board.surveys.some(s=>s.code===code));
   const survey=board.surveys.find(s=>s.code===formCode);
   const due=formDue(classroom,formCode);const ready=!!due&&brazilToday()>=due;
-  const visible=board.students.filter(s=>`${s.urn} ${s.phone}`.toLowerCase().includes(query.toLowerCase()));
-  const answered=board.students.filter(s=>s.responses[formCode]).length;
+  // Form 4 e Form 5 (Pós) só para habilitados: quem respondeu a linha de base da turma.
+  const scope=isOutcomeForm(formCode)?board.students.filter(s=>s.responses[baselineCode(classroom)]):board.students;
+  const visible=scope.filter(s=>`${s.urn} ${s.phone}`.toLowerCase().includes(query.toLowerCase()));
+  const answered=scope.filter(s=>s.responses[formCode]).length;
   async function send(student:BoardStudent){
     try{const {data,error}=await supabase!.rpc('log_class_message',{p_token:token,p_urn:student.urn,p_code:formCode});if(error)throw error;
       setBoard(b=>b?{...b,students:b.students.map(s=>s.urn===student.urn?{...s,sent:{...s.sent,[formCode]:String(data)}}:s)}:b);
@@ -44,7 +46,7 @@ export default function ClassBoard({token}:{token:string}){
       <p className="muted">{date(classroom.starts_on)} – {date(classroom.ends_on)} · {classroom.level||'Básico'}</p>
       <div className="form-switch" role="group" aria-label="Formulário">{codes.map(code=><button key={code} className={formCode===code?'selected':''} onClick={()=>setFormCode(code)}>{formLabel(code)}</button>)}</div>
     </header>
-    <div className="board-meta"><span>{answered}/{board.students.length} responderam</span><span>{ready?`Aplicação liberada desde ${date(due)}`:`Aplicação a partir de ${date(due)}`}</span></div>
+    <div className="board-meta"><span>{answered}/{scope.length} responderam{isOutcomeForm(formCode)?' (habilitados)':''}</span><span>{ready?`Aplicação liberada desde ${date(due)}`:`Aplicação a partir de ${date(due)}`}</span></div>
     <section className="student-panel">
       <div className="list-toolbar"><label className="search"><Search size={16}/><input aria-label="Buscar por matrícula ou telefone" placeholder="Matrícula ou telefone" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
       {visible.length?<div className="table-scroll"><table><thead><tr><th>URN · WhatsApp</th><th>{formLabel(formCode)}</th><th>Mensagem</th></tr></thead><tbody>

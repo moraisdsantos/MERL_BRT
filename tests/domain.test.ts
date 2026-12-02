@@ -41,10 +41,15 @@ test('matching existing students permits answer files without name columns',()=>
 });
 test('class denominators exclude inactive students, and partner demo exposes only assigned classes',()=>{
   const data=demoDataset('admin');const first={...data.classes[0],followup_on:'2026-01-01'};const survey=data.surveys[0];
+  // Form 4 conta só habilitados: quem respondeu o Form 3 da turma. Aqui todas as pessoas da turma respondem a linha de base.
+  data.surveys.push({...survey,id:'base-f3',code:'F3'});
+  for(const e of data.enrollments.filter(e=>e.class_id===first.id))data.responses.push({id:`base-${e.student_id}`,class_id:first.id,survey_id:'base-f3',student_id:e.student_id,responded_at:'2026-01-01'});
   assert.deepEqual(stats(data,first,survey),{total:22,answered:16,pending:6,waiting:0,percent:73});
   assert.deepEqual(stats(data,{...first,followup_on:'2999-01-01'},survey),{total:22,answered:16,pending:0,waiting:6,percent:73},'antes do prazo do Form 4 ninguém conta como pendente');
   data.enrollments.find(e=>e.student_id===data.students[0].id)!.excluded=true;
   assert.deepEqual(stats(data,first,survey),{total:21,answered:15,pending:6,waiting:0,percent:71});
+  const sem=data.responses.findIndex(r=>r.id===`base-${data.students[1].id}`);data.responses.splice(sem,1);
+  assert.equal(stats(data,first,survey).total,20,'quem não respondeu a linha de base não é habilitado para o Form 4');
   const partner=demoDataset('partner');assert.equal(partner.classes.length,2);assert.equal(partner.answers.length,0);
   assert.equal(classStudents(partner,'class-3').length,0);
 });

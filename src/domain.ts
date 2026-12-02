@@ -72,8 +72,20 @@ export const missingAttendancePdf = (data: Dataset, classId: string) =>
 export function responseFor(data: Dataset, surveyId: string, studentId: string) { return data.responses.find(r=>r.survey_id===surveyId && r.student_id===studentId); }
 // Antes do prazo de aplicação (Form 4: 3 semanas após o fim das aulas) ninguém conta como pendente.
 export function formOpen(c: ClassRow, code: FormCode, today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'})) { const due=formDue(c,code); return !!due&&today>=due; }
+// Habilitados: quem respondeu a linha de base da turma (Form 3 no básico, Form 5 Pré no intermediário).
+// Só essas pessoas contam para os indicadores do programa, ou seja, para o Form 4 e o Form 5 (Pós).
+export const baselineCode = (c: ClassRow): FormCode => classLevel(c)==='Intermediário' ? 'F5PRE' : 'F3';
+export const isOutcomeForm = (code?: string) => code==='F4' || code==='F5POS';
+export function habilitado(data: Dataset, classroom: ClassRow, s: { id: string }) {
+  const base = data.surveys.find(v=>v.class_id===classroom.id && v.code===baselineCode(classroom));
+  return !!base && !!responseFor(data, base.id, s.id);
+}
+// Quem entra na lista de um formulário: participantes para a linha de base, habilitados para Form 4 e Form 5 (Pós).
+export function inScope(data: Dataset, classroom: ClassRow, code: string|undefined, s: { id: string; enrollment: Enrollment }) {
+  return isOutcomeForm(code) ? habilitado(data, classroom, s) : participated(data, classroom.id, s);
+}
 export function stats(data:Dataset, classroom:ClassRow, survey?:Survey) {
-  const students = classStudents(data,classroom.id).filter(s=>!s.enrollment.excluded&&participated(data,classroom.id,s));
+  const students = classStudents(data,classroom.id).filter(s=>!s.enrollment.excluded&&inScope(data,classroom,survey?.code,s));
   const answered = survey ? students.filter(s=>responseFor(data,survey.id,s.id)).length : 0;
   const open = !!survey && formOpen(classroom, survey.code as FormCode);
   return {total:students.length,answered,pending:open?students.length-answered:0,waiting:survey&&!open?students.length-answered:0,percent:students.length? Math.round(100*answered/students.length):0};
@@ -85,7 +97,7 @@ export function overallStats(data:Dataset, classes:ClassRow[], today?:string) {
   const survey=(c:ClassRow,code:FormCode)=>data.surveys.find(s=>s.class_id===c.id&&s.code===code);
   for (const c of classes) {
     const intermediate=classLevel(c)==='Intermediário';
-    const base=stats(data,c,survey(c,intermediate?'F5PRE':'F3'));
+    const base=stats(data,c,survey(c,baselineCode(c)));
     out.participants+=base.total; out.baseline+=base.answered;
     if (formOpen(c,'F4',today)) { const st=stats(data,c,survey(c,'F4')); out.f4.eligible+=st.total; out.f4.answered+=st.answered; }
     if (intermediate&&formOpen(c,'F5POS',today)) { const st=stats(data,c,survey(c,'F5POS')); out.f5pos.eligible+=st.total; out.f5pos.answered+=st.answered; }
