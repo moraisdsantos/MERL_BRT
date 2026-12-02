@@ -78,6 +78,20 @@ export function stats(data:Dataset, classroom:ClassRow, survey?:Survey) {
   const open = !!survey && formOpen(classroom, survey.code as FormCode);
   return {total:students.length,answered,pending:open?students.length-answered:0,waiting:survey&&!open?students.length-answered:0,percent:students.length? Math.round(100*answered/students.length):0};
 }
+// Visão de todas as turmas: participantes, linha de base (F3 no básico, F5 Pré no intermediário)
+// e os formulários finais entre quem já pode responder (prazo aberto).
+export function overallStats(data:Dataset, classes:ClassRow[], today?:string) {
+  const out={participants:0,baseline:0,f4:{eligible:0,answered:0},f5pos:{eligible:0,answered:0}};
+  const survey=(c:ClassRow,code:FormCode)=>data.surveys.find(s=>s.class_id===c.id&&s.code===code);
+  for (const c of classes) {
+    const intermediate=classLevel(c)==='Intermediário';
+    const base=stats(data,c,survey(c,intermediate?'F5PRE':'F3'));
+    out.participants+=base.total; out.baseline+=base.answered;
+    if (formOpen(c,'F4',today)) { const st=stats(data,c,survey(c,'F4')); out.f4.eligible+=st.total; out.f4.answered+=st.answered; }
+    if (intermediate&&formOpen(c,'F5POS',today)) { const st=stats(data,c,survey(c,'F5POS')); out.f5pos.eligible+=st.total; out.f5pos.answered+=st.answered; }
+  }
+  return out;
+}
 const simplify = (s:unknown) => String(s??'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function parseResponseStatus(value: unknown): boolean | null {
   const s=simplify(value);

@@ -375,3 +375,6 @@ select option{background:#1c1402;color:#ffffff}
 .drive-actions{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .field-error{color:#ffb3b3;font-size:.85rem;margin:0}
 .alert.success{border-color:rgba(140,220,160,.5);background:rgba(60,140,80,.18);color:#d9f7e0}
+
+.overview-subtitle{font-size:1.05rem;font-weight:650;margin:0 0 14px;letter-spacing:-.01em}
+.metric-hint{display:block;margin-top:8px;font-size:.78rem;line-height:1.35;color:var(--muted)}
