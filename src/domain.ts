@@ -90,6 +90,19 @@ export function stats(data:Dataset, classroom:ClassRow, survey?:Survey) {
   const open = !!survey && formOpen(classroom, survey.code as FormCode);
   return {total:students.length,answered,pending:open?students.length-answered:0,waiting:survey&&!open?students.length-answered:0,percent:students.length? Math.round(100*answered/students.length):0};
 }
+// Totais de um formulário somando as turmas. No Form 4 e no Form 5 (Pós) só entram as turmas com a janela
+// aberta (Form 4: 3 semanas após o fim; Form 5 Pós: última aula) e, dentro delas, só os habilitados:
+// antes da janela a pessoa ainda não pode responder, então não conta no denominador nem na taxa.
+export function formTotals(data:Dataset, classes:ClassRow[], code:FormCode, today?:string) {
+  const out={total:0,answered:0,pending:0,waitingClasses:0};
+  for (const c of classes) {
+    const open=formOpen(c,code,today);
+    if (isOutcomeForm(code)&&!open) { out.waitingClasses++; continue; }
+    const st=stats(data,c,data.surveys.find(s=>s.class_id===c.id&&s.code===code));
+    out.total+=st.total; out.answered+=st.answered; if (open) out.pending+=st.total-st.answered;
+  }
+  return out;
+}
 // Visão de todas as turmas: participantes, linha de base (F3 no básico, F5 Pré no intermediário)
 // e os formulários finais entre quem já pode responder (prazo aberto).
 export function overallStats(data:Dataset, classes:ClassRow[], today?:string) {

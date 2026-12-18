@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isMobileDevice, classStudents, inferMapping, normalizeURN, parseResponseStatus, prepareImport, stats, whatsappPhone, whatsappUrl, DEFAULT_MESSAGE } from '../src/domain';
+import { isMobileDevice, classStudents, inferMapping, normalizeURN, parseResponseStatus, prepareImport, stats, formTotals, whatsappPhone, whatsappUrl, DEFAULT_MESSAGE } from '../src/domain';
 import { demoDataset } from './fixtures';
 test('Brazil and international WhatsApp numbers validate and normalize',()=>{
   assert.equal(whatsappPhone('(91) 99999-9999'),'5591999999999');
@@ -52,4 +52,16 @@ test('class denominators exclude inactive students, and partner demo exposes onl
   assert.equal(stats(data,first,survey).total,20,'quem não respondeu a linha de base não é habilitado para o Form 4');
   const partner=demoDataset('partner');assert.equal(partner.classes.length,2);assert.equal(partner.answers.length,0);
   assert.equal(classStudents(partner,'class-3').length,0);
+});
+test('Form 4 totals count only habilitados from classes whose window is open',()=>{
+  const data=demoDataset('admin');const survey=data.surveys[0];
+  // Duas turmas com linha de base completa: uma com a janela do Form 4 aberta, outra ainda aguardando as 3 semanas.
+  const open={...data.classes[0],ends_on:'2026-01-01',followup_on:'2026-01-22'};const waiting={...data.classes[1],ends_on:'2026-12-18',followup_on:'2027-01-08'};
+  for(const c of [open,waiting]){data.surveys.push({...survey,id:`f3-${c.id}`,class_id:c.id,code:'F3'});
+    for(const e of data.enrollments.filter(e=>e.class_id===c.id))data.responses.push({id:`f3-${e.student_id}`,class_id:c.id,survey_id:`f3-${c.id}`,student_id:e.student_id,responded_at:'2026-01-01'});}
+  assert.deepEqual(formTotals(data,[open,waiting],'F4','2026-12-18'),{total:22,answered:16,pending:6,waitingClasses:1},'a turma que ainda aguarda o prazo fica fora do denominador, mesmo com respostas adiantadas');
+  assert.deepEqual(formTotals(data,[open,waiting],'F4','2027-01-08'),{total:40,answered:25,pending:15,waitingClasses:0});
+  assert.equal(formTotals(data,[open,waiting],'F3','2026-12-18').total,40,'a linha de base continua somando todas as turmas');
+  const sem=data.responses.findIndex(r=>r.id===`f3-${data.students[0].id}`);data.responses.splice(sem,1);
+  assert.equal(formTotals(data,[open,waiting],'F4','2026-12-18').total,21,'sem a linha de base a pessoa não entra, mesmo com a janela aberta');
 });
