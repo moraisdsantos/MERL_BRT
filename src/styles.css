@@ -381,3 +381,9 @@ select option{background:#1c1402;color:#ffffff}
 
 .level-tabs{margin:0 0 14px;width:fit-content}
 .class-filters select.active{border-color:var(--accent);font-weight:600}
+
+/* Link público na página da turma */
+.class-link{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px 14px;flex-shrink:0}
+.class-link-label{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;color:var(--muted);font-weight:650}
+.class-link-error{flex-basis:100%;text-align:right;font-size:.82rem;color:var(--danger)}
+@media (max-width:720px){.class-link{justify-content:flex-start}.class-link-error{text-align:left}}

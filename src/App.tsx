@@ -82,7 +82,7 @@ export default function App(){
         <ClassFilters classes={data.classes} value={pendFilter} onChange={setPendFilter}><select aria-label="Formulário" value={pendForm} onChange={e=>setPendForm(e.target.value as 'todos'|FormCode)}><option value="todos">Todos os formulários</option>{FORM_CODES.map(code=><option key={code} value={code}>{formLabel(code)}</option>)}</select></ClassFilters>
         {(()=>{const visiblePend=pendencias.filter(p=>matchFilter(p.c,pendFilter)&&(pendForm==='todos'||p.code===pendForm));
           return visiblePend.length?<section className="pending-panel"><ul>{visiblePend.map(p=><li key={p.c.id+p.code}><button className="pending-item" onClick={()=>{setFormCode(p.code);setClassId(p.c.id);setPage('classes');}}><strong>{formLabel(p.code)}</strong><span>{classLabel(p.c)} · {classPeriod(p.c)}</span><span className="pending-count">{p.pending} de {p.total} sem resposta · desde {date(p.due)}{missingAttendancePdf(data,p.c.id)?' · sem PDF de frequência':''}</span></button></li>)}</ul></section>:<Empty>{pendencias.length?'Nenhuma pendência neste filtro.':'Nada pendente até aqui.'}</Empty>;})()}</>}
-      {page==='classes'&&classroom&&<><button className="back-link" onClick={()=>setClassId(null)}><ArrowLeft size={16}/>Turmas</button><div className="page-heading"><div><h1>{classLabel(classroom)}</h1><p>{classPeriod(classroom)} · {classLevel(classroom)} <span className="date-divider">/</span> {formLabel(formCode)} · {date(formDue(classroom,formCode))}</p></div></div><StudentList data={data} classroom={classroom} survey={survey} formCode={formCode} admin={!!admin} onEdit={setEditing}/></>}
+      {page==='classes'&&classroom&&<><button className="back-link" onClick={()=>setClassId(null)}><ArrowLeft size={16}/>Turmas</button><div className="page-heading"><div><h1>{classLabel(classroom)}</h1><p>{classPeriod(classroom)} · {classLevel(classroom)} <span className="date-divider">/</span> {formLabel(formCode)} · {date(formDue(classroom,formCode))}</p></div>{admin&&<ClassLink classroom={classroom}/>}</div><StudentList data={data} classroom={classroom} survey={survey} formCode={formCode} admin={!!admin} onEdit={setEditing}/></>}
       {page==='imports'&&admin&&<DriveSource/>}
       {page==='review'&&admin&&<Review data={data} formCode={formCode} busy={busy} onResolve={async(id,studentId,targetClass,state,reason)=>mutate(()=>rpc('resolve_form4',{p_id:id,p_student_id:studentId,p_class_id:targetClass,p_state:state,p_reason:reason}),'Conferência salva.')} onReconcile={async()=>{const relevant=data.submissions.filter(s=>submissionForm(s)===formCode);const raw=relevant.map(s=>s.answers);const prepared=reconcileForm4(data,formCode);await mutate(()=>formCode==='F4'?rpc('import_form4',{p_rows:prepared,p_source:raw,p_filename:'Conciliação'}):rpc('import_form_responses',{p_code:formCode,p_rows:prepared,p_source:raw,p_filename:'Conciliação'}),'Conciliação atualizada.');}}/>}
       {page==='messages'&&admin&&<MessageSettings data={data} formCode={formCode} busy={busy} onSave={s=>mutate(()=>saveSurvey(s),'Mensagem salva.')}/>}
@@ -134,6 +134,22 @@ function DriveSource(){
       {sync?<p className="sync-status">Última sincronização em {when(sync.at)}{sync.summary.turmas!==undefined&&<> · {sync.summary.turmas} turmas, {sync.summary.participantes} participantes, {sync.summary.respostas} respostas{sync.summary.em_revisao?<>, {sync.summary.em_revisao} aguardando vínculo</>:null}</>}</p>
         :<p className="sync-status muted">A planilha ainda não sincronizou.</p>}
     </section></>;
+}
+// Link público da turma na própria página da turma: gerar, copiar, rotacionar e remover sem sair da conferência.
+function ClassLink({classroom}:{classroom:ClassRow}){
+  const [token,setToken]=useState<string|null|undefined>(undefined);const [busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false);
+  useEffect(()=>{if(!supabase)return;let live=true;setToken(undefined);setError('');setCopied(false);void (async()=>{try{const {data:rows,error}=await supabase.from('class_links').select('token').eq('class_id',classroom.id).limit(1);if(error)throw error;if(live)setToken(rows?.[0]?String(rows[0].token):null);}catch(e){if(live){setError(errorText(e));setToken(null);}}})();return()=>{live=false;};},[classroom.id]);
+  if(!supabase)return null;
+  const url=(t:string)=>`${location.origin}${location.pathname}?t=${t}`;
+  async function copy(t:string){try{await navigator.clipboard.writeText(url(t));setCopied(true);setTimeout(()=>setCopied(false),2500);}catch{/* sem clipboard: o link segue disponível em Links por turma */}}
+  async function run(op:()=>Promise<void>){setBusy(true);setError('');try{await op();}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+  return <div className="class-link"><span className="class-link-label"><Link2 size={15}/>Link da turma</span>
+    {token===undefined?<span className="muted small">Carregando…</span>:token?<>
+      <button className="text-button" onClick={()=>void copy(token)}>{copied?'Copiado!':'Copiar link'}</button>
+      <button className="button secondary" disabled={busy} title="Troca o link: o anterior deixa de funcionar" onClick={()=>void run(async()=>{const t=await rpc('share_class_link',{p_class_id:classroom.id,p_rotate:true}) as string;setToken(t);await copy(t);})}>Rotacionar link</button>
+      <button className="text-button danger" disabled={busy} title="O link deixa de funcionar" onClick={()=>void run(async()=>{await rpc('revoke_class_link',{p_class_id:classroom.id});setToken(null);})}>Remover link</button>
+    </>:<button className="button primary" disabled={busy} onClick={()=>void run(async()=>{const t=await rpc('share_class_link',{p_class_id:classroom.id}) as string;setToken(t);await copy(t);})}>Gerar link</button>}
+    {error&&<span className="class-link-error" role="alert">{error}</span>}</div>;
 }
 function ShareLinks({data}:{data:Dataset}){
   const [links,setLinks]=useState<Record<string,string>>({});const [error,setError]=useState('');const [busyId,setBusyId]=useState('');const [copied,setCopied]=useState('');const [filter,setFilter]=useState(emptyFilter);
